@@ -16,10 +16,13 @@ Tests for the Google Ads MCP server.
 """
 
 import json
-from unittest.mock import MagicMock, PropertyMock
+import os
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from fastmcp import Client
+from fastmcp.resources import FileResource
+from google.ads.googleads.client import GoogleAdsClient
 from google.ads.googleads.v20.services.types.customer_service import (
     ListAccessibleCustomersResponse,
 )
@@ -28,9 +31,7 @@ from google.ads.googleads.v20.services.types.google_ads_service import (
 )
 from mcp.types import TextContent
 
-from src.main import mcp
-
-pytestmark = pytest.mark.asyncio
+from src.main import GoogleAdsClientManager, mcp
 
 
 @pytest.fixture(name="mock_client")
@@ -44,8 +45,46 @@ def fixture_mock_client(monkeypatch):
         "GoogleAdsService": client.google_ads_service,
     }
     client.get_service.side_effect = service_map.get
-    monkeypatch.setattr("src.main.get_client", lambda: client)
+    monkeypatch.setattr("src.main.client_manager.get_client", lambda: client)
     return client
+
+
+class TestGoogleAdsClientManager:
+    """Test the GoogleAdsClientManager."""
+
+    def test_get_client_returns_client(self):
+        """Tests that the get_client method returns a GoogleAdsClient object."""
+        with patch(
+            "google.ads.googleads.client.GoogleAdsClient.load_from_storage"
+        ) as mock_load:
+            mock_load.return_value = MagicMock(spec=GoogleAdsClient)
+            manager = GoogleAdsClientManager()
+            client = manager.get_client()
+            mock_load.assert_called_once()
+            assert isinstance(client, GoogleAdsClient)
+
+    def test_get_client_caches_client(self):
+        """Tests that the get_client method caches the client object."""
+        with patch(
+            "google.ads.googleads.client.GoogleAdsClient.load_from_storage"
+        ) as mock_load:
+            manager = GoogleAdsClientManager()
+            client1 = manager.get_client()
+            client2 = manager.get_client()
+            mock_load.assert_called_once()
+            assert client1 is client2
+
+    def test_get_client_uses_config_path(self):
+        """Tests that the get_client method uses the provided config path."""
+        with patch(
+            "google.ads.googleads.client.GoogleAdsClient.load_from_storage"
+        ):
+            config_path = "/tmp/google-ads.yaml"
+            manager = GoogleAdsClientManager(config_path=config_path)
+            manager.get_client()
+            assert (
+                os.environ["GOOGLE_ADS_CONFIGURATION_FILE_PATH"] == config_path
+            )
 
 
 class TestListAccounts:
@@ -53,6 +92,7 @@ class TestListAccounts:
     Test the list_accounts tool.
     """
 
+    @pytest.mark.asyncio
     async def test_returns_customers(self, monkeypatch, mock_client):
         """Tests that the tool returns a list of customer resource names."""
         resource_names = ["customers/8885555555", "customers/8005882300"]
@@ -73,6 +113,7 @@ class TestListAccounts:
         assert isinstance(result.content[0], TextContent)
         assert result.content[0].text == expected_json
 
+    @pytest.mark.asyncio
     async def test_returns_empty_list_for_no_customers(
         self, monkeypatch, mock_client
     ):
@@ -119,6 +160,7 @@ class TestSearchStream:
                 }
             })
 
+    @pytest.mark.asyncio
     async def test_returns_rows_from_stream(self, mock_client):
         """Tests that the tool returns serialized rows from the stream."""
         mock_row_1 = self.MockGoogleAdsRow(111, "Campaign 1")
@@ -148,6 +190,7 @@ class TestSearchStream:
         assert isinstance(result.content[0], TextContent)
         assert result.content[0].text == expected_list
 
+    @pytest.mark.asyncio
     async def test_sets_login_customer_id_when_provided(self, mock_client):
         """Tests that the login_customer_id is correctly set on the client."""
         mock_client.google_ads_service.search_stream.return_value = []
@@ -168,6 +211,7 @@ class TestSearchStream:
 
         login_customer_id_mock.assert_called_once_with(login_customer_id)
 
+    @pytest.mark.asyncio
     async def test_handles_empty_stream(self, mock_client):
         """Tests that the tool returns an empty list for an empty stream."""
         mock_client.google_ads_service.search_stream.return_value = []
@@ -182,3 +226,17 @@ class TestSearchStream:
             )
 
         assert result.content == []
+
+
+class TestResources:
+    """
+    Test the resources.
+    """
+
+    @pytest.mark.asyncio
+    async def test_resources_are_added(self):
+        """Tests that the resources are added to the FastMCP instance."""
+        resources = await mcp.get_resources()
+        assert len(resources) == 6
+        for resource in resources.values():
+            assert isinstance(resource, FileResource)
