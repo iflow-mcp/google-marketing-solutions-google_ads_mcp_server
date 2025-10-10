@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> This project has been archived because there is now an official Google Ads
+> Model Context Protocol (MCP) server here:
+> https://github.com/googleads/google-ads-mcp.
+
 **This is not an officially supported Google product.**
 
 # Google Ads MCP
