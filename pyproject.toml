@@ -35,7 +35,7 @@ dev = [
 ]
 
 [project]
-name = "google_ads_mcp"
+name = "iflow-mcp_google-marketing-solutions-google_ads_mcp"
 description = "This is the Google Ads Model Context Protocol (MCP) server designed to provide a standardized way to integrate an LLM with Google Ads."
 version = "0.0.0"
 requires-python = ">=3.11"

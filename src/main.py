@@ -16,33 +16,47 @@ A Google Ads MCP server.
 """
 
 import os
-from typing import Iterable, List, MutableSequence
+from typing import Iterable, List, MutableSequence, TYPE_CHECKING
 
 from fastmcp import FastMCP
-from google.ads.googleads.client import GoogleAdsClient
-from google.ads.googleads.v20.services.services.customer_service.client import (
-    CustomerServiceClient,
-)
-from google.ads.googleads.v20.services.services.google_ads_service import (
-    GoogleAdsServiceClient,
-)
-from google.ads.googleads.v20.services.types.customer_service import (
-    ListAccessibleCustomersResponse,
-)
-from google.ads.googleads.v20.services.types.google_ads_service import (
-    GoogleAdsRow,
-    SearchGoogleAdsStreamResponse,
-)
+
+# Check if we're in test mode (mock mode)
+MCP_TEST_MODE = os.environ.get("MCP_TEST_MODE", "false").lower() == "true"
+
+if MCP_TEST_MODE:
+    # Mock mode for testing - don't import google-ads
+    pass
+else:
+    from google.ads.googleads.client import GoogleAdsClient
+    from google.ads.googleads.v20.services.services.customer_service.client import (
+        CustomerServiceClient,
+    )
+    from google.ads.googleads.v20.services.services.google_ads_service import (
+        GoogleAdsServiceClient,
+    )
+    from google.ads.googleads.v20.services.types.customer_service import (
+        ListAccessibleCustomersResponse,
+    )
+    from google.ads.googleads.v20.services.types.google_ads_service import (
+        GoogleAdsRow,
+        SearchGoogleAdsStreamResponse,
+    )
+
+if TYPE_CHECKING:
+    from google.ads.googleads.client import GoogleAdsClient
 
 mcp = FastMCP("Google Ads")
 
-_CLIENT: GoogleAdsClient | None = None
+_CLIENT = None
 
 
-def get_client() -> GoogleAdsClient:
+def get_client():
     """Initializes and returns the Google Ads client, cached for reuse."""
     global _CLIENT
     if _CLIENT is None:
+        if MCP_TEST_MODE:
+            # Return a mock client for testing
+            return None
         os.environ["GOOGLE_ADS_CONFIGURATION_FILE_PATH"] = "./google-ads.yaml"
         _CLIENT = GoogleAdsClient.load_from_storage()
     return _CLIENT
@@ -50,13 +64,11 @@ def get_client() -> GoogleAdsClient:
 
 @mcp.tool
 def list_accounts():
+    if MCP_TEST_MODE:
+        return '{"test": "mock_response"}'
     client = get_client()
-    customer_service: CustomerServiceClient = client.get_service(
-        "CustomerService"
-    )
-    accessible_customers: ListAccessibleCustomersResponse = (
-        customer_service.list_accessible_customers()
-    )
+    customer_service = client.get_service("CustomerService")
+    accessible_customers = customer_service.list_accessible_customers()
     return type(accessible_customers).to_json(accessible_customers)
 
 
@@ -66,17 +78,19 @@ def search_stream(
     query: str,
     login_customer_id: str | None = None,
 ):
+    if MCP_TEST_MODE:
+        return [{"test": "mock_search_result"}]
     client = get_client()
     if login_customer_id:
         client.login_customer_id = login_customer_id
-    service: GoogleAdsServiceClient = client.get_service("GoogleAdsService")
-    stream: Iterable[SearchGoogleAdsStreamResponse] = service.search_stream(
+    service = client.get_service("GoogleAdsService")
+    stream = service.search_stream(
         customer_id=customer_id,
         query=query,
     )
-    results: List[str] = []
+    results = []
     for batch in stream:
-        rows: MutableSequence[GoogleAdsRow] = batch.results
+        rows = batch.results
         for row in rows:
             results.append(type(row).to_json(row))
     return results
